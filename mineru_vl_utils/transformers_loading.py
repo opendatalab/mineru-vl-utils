@@ -12,7 +12,7 @@ def load_transformers_model(
     *,
     device_map: str | dict[str, str] = "auto",
 ) -> "Qwen2VLForConditionalGeneration":
-    """显式同步文本权重绑定配置，防止 5.10 将未单独保存的 lm_head 随机初始化。"""
+    """显式同步文本权重绑定配置，并关闭 Hub kernels 避免 5.26+ 默认在线校验 kernel 仓库。"""
     from transformers import AutoConfig, PretrainedConfig, Qwen2VLForConditionalGeneration
 
     config = AutoConfig.from_pretrained(model_path)
@@ -23,7 +23,13 @@ def load_transformers_model(
         tied = text_config.tie_word_embeddings
     text_config.tie_word_embeddings = tied
     config.tie_word_embeddings = tied
-    return Qwen2VLForConditionalGeneration.from_pretrained(model_path, config=config, device_map=device_map, dtype="auto")
+    return Qwen2VLForConditionalGeneration.from_pretrained(
+        model_path,
+        config=config,
+        device_map=device_map,
+        dtype="auto",
+        use_kernels=False,
+    )
 
 
 def load_transformers_processor(model_path: str | Path) -> "ProcessorMixin":
