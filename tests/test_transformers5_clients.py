@@ -273,6 +273,7 @@ def test_model_loader_preserves_nested_embedding_tying(
     assert seen["config"].tie_word_embeddings is tied
     assert seen["dtype"] == "auto"
     assert seen["device_map"] == {"": "cpu"}
+    assert seen["use_kernels"] is False
 
 
 def test_model_loader_preserves_explicit_untied_root_config(monkeypatch: pytest.MonkeyPatch) -> None:
