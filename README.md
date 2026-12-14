@@ -111,8 +111,8 @@ For `http-client` backend, just install the package via pip:
 pip install -U mineru-vl-utils
 ```
 
-The 2.0 development line requires Transformers 5.10.1 or newer within 5.x.
-Supported Python versions are 3.10–3.14. LMDeploy uses >=0.17.0,<0.19, vLLM uses >=0.19.1,<0.31.0, and MLX-VLM uses >=0.7.0,<0.8.0. MLX-VLM requires Transformers >=5.14; vLLM 0.19.1 excludes Python 3.14, which selects a newer release in the supported range.
+The Transformers backend requires Transformers >=5.10.1,<6.
+Supported Python versions are 3.10–3.14. LMDeploy uses >=0.17.0,<0.19, vLLM uses >=0.19.1,<0.36.0, and MLX-VLM uses >=0.7.0,<0.8.0. MLX-VLM requires Transformers >=5.14; vLLM 0.19.1 excludes Python 3.14, which selects a newer release in the supported range.
 
 Synchronous vLLM clients pass raw prompts to `LLM.generate`; asynchronous clients use rendered engine inputs. MLX and LMDeploy cancellation waits for in-flight synchronous work before releasing the caller’s model lease.
 
@@ -154,8 +154,10 @@ pip install -U "mineru-vl-utils[llama-cpp]"
 > This is only needed if you want to use the `http-client` backend.
 
 The following example uses vLLM to serve the model.
-The logits processor is used to support `no_repeat_ngram_size` sampling param,
-which can help the model to avoid generating repeated content.
+`MinerULogitsProcessor` blocks repeated n-grams in generated tokens when
+`no_repeat_ngram_size` is positive. The same class and CLI path work with
+Model Runner V1 through vLLM 0.30, both runners in 0.31–0.33, and Model Runner V2
+in 0.34–0.35. With 0.31–0.33, vLLM selects the runner at engine startup.
 
 ```bash
 vllm serve opendatalab/MinerU2.5-2509-1.2B --host 127.0.0.1 --port 8000 \
@@ -274,11 +276,11 @@ Legacy accelerator images remain on their previously validated 1.x stack until s
 from vllm import LLM
 from PIL import Image
 from mineru_vl_utils import MinerUClient
-from mineru_vl_utils import MinerULogitsProcessor  # if vllm>=0.10.1
+from mineru_vl_utils import MinerULogitsProcessor
 
 llm = LLM(
     model="opendatalab/MinerU2.5-2509-1.2B",
-    logits_processors=[MinerULogitsProcessor]  # if vllm>=0.10.1
+    logits_processors=[MinerULogitsProcessor]
 )
 
 client = MinerUClient(
@@ -302,12 +304,12 @@ from vllm.v1.engine.async_llm import AsyncLLM
 from vllm.engine.arg_utils import AsyncEngineArgs
 from PIL import Image
 from mineru_vl_utils import MinerUClient
-from mineru_vl_utils import MinerULogitsProcessor  # if vllm>=0.10.1
+from mineru_vl_utils import MinerULogitsProcessor
 
 async_llm = AsyncLLM.from_engine_args(
     AsyncEngineArgs(
         model="opendatalab/MinerU2.5-2509-1.2B",
-        logits_processors=[MinerULogitsProcessor]  # if vllm>=0.10.1
+        logits_processors=[MinerULogitsProcessor]
     )
 )
 

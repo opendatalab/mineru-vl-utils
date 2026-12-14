@@ -1,30 +1,16 @@
 # Logits Processor for vLLM V1 Engine.
 
-from typing import Any
+from __future__ import annotations
 
-from loguru import logger
-import torch
-from vllm.config import VllmConfig
+from typing import TYPE_CHECKING
 
-try:
-    from vllm.v1.sample.logits_processor.interface import (
-        BatchUpdate,
-        LogitsProcessor,
-        MoveDirectionality,
-    )
-except ImportError as e:
-    raise ImportError("Please install vllm>=0.19.1,<0.31.0 to use this feature.") from e
+from vllm.v1.sample.logits_processor.interface import BatchUpdate, LogitsProcessor, MoveDirectionality
 
+from .ngram import get_ngram_size
 
-def _get_int_value(extra_args: dict[str, Any] | None, key: str) -> int | None:
-    if isinstance(extra_args, dict):
-        arg_value = extra_args.get(key)
-        if arg_value is not None:
-            try:
-                return int(arg_value)
-            except Exception:
-                pass
-    return None
+if TYPE_CHECKING:
+    import torch
+    from vllm.config import VllmConfig
 
 
 class VllmV1NoRepeatNGramLogitsProcessor(LogitsProcessor):
@@ -50,11 +36,7 @@ class VllmV1NoRepeatNGramLogitsProcessor(LogitsProcessor):
             self.req_info.pop(index, None)
 
         for index, params, _, output_tok_ids in batch_update.added:
-            val = _get_int_value(params.extra_args, "no_repeat_ngram_size")
-            no_repeat_ngram_size = 0 if (val is None or val < 0) else val
-            if isinstance(params.extra_args, dict) and params.extra_args.get("debug"):
-                logger.debug("Request {}: no_repeat_ngram_size = {}", index, no_repeat_ngram_size)
-            self.req_info[index] = (no_repeat_ngram_size, output_tok_ids, {})
+            self.req_info[index] = (get_ngram_size(index, params.extra_args), output_tok_ids, {})
 
         for a_index, b_index, direct in batch_update.moved:
             a_info = self.req_info.pop(a_index, None)
@@ -74,6 +56,11 @@ class VllmV1NoRepeatNGramLogitsProcessor(LogitsProcessor):
                 continue
             # Skip if there are not enough tokens to form an n-gram
             if len(output_tok_ids) < no_repeat_ngram_size:
+                continue
+
+            # 单 token 没有前缀，直接屏蔽全部输出，也覆盖抢占恢复时已有的历史。
+            if no_repeat_ngram_size == 1:
+                logits[index, output_tok_ids] = -float("inf")
                 continue
 
             # Get the n-gram prefix (all but the last token)

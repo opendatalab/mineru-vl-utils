@@ -46,7 +46,7 @@ transformers = [
     "torchvision",
 ]
 vllm = [
-    "vllm>=0.19.1,<0.31.0",
+    "vllm>=0.19.1,<0.36.0",
 ]
 mlx = [
     "mlx-vlm>=0.7.0,<0.8.0",
