@@ -29,6 +29,11 @@ VERSIONS = (
     "0.28.0",
     "0.29.0",
     "0.30.0",
+    "0.31.0",
+    "0.32.0",
+    "0.33.0",
+    "0.34.0",
+    "0.35.0",
 )
 
 
@@ -82,9 +87,17 @@ def check_version(cache: Path, version: str) -> dict:
         base_source = source(cache, version, "vllm/exceptions.py")
         assert [ast.unparse(base) for base in class_node(base_source, "VLLMServerError").bases] == ["VLLMError"]
         assert [ast.unparse(base) for base in class_node(base_source, "VLLMError").bases] == ["Exception"]
-    processor = class_node(source(cache, version, "vllm/v1/sample/logits_processor/interface.py"), "LogitsProcessor")
-    for name in ("__init__", "apply", "update_state", "is_argmax_invariant"):
-        method(processor, name)
+    # 过渡版本两种 Runner 均可被选中，分别检查构造方式和每步输入。
+    minor = int(version.split(".")[1])
+    if minor < 34:
+        processor = class_node(source(cache, version, "vllm/v1/sample/logits_processor/interface.py"), "LogitsProcessor")
+        for name in ("__init__", "apply", "update_state", "is_argmax_invariant"):
+            method(processor, name)
+    if minor >= 31:
+        v2 = source(cache, version, "vllm/v1/worker/gpu/sample/logits_processor/interface.py")
+        processor = class_node(v2, "LogitsProcessor")
+        for name, count in (("__init__", 3), ("add_request", 3), ("apply_staged_writes", 1), ("apply", 3)):
+            assert len(method(processor, name).args.args) == count, (version, name)
     config = class_node(source(cache, version, "vllm/config/compilation.py"), "CompilationConfig")
     fields = {item.target.id for item in config.body if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)}
     assert "mode" in fields and "level" not in fields

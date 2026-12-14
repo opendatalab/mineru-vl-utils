@@ -6,14 +6,11 @@ from mineru_vl_utils.version import __version__
 __lazy_attrs__ = {
     "MinerUClient": (".mineru_client", "MinerUClient"),
     "MinerUSamplingParams": (".mineru_client", "MinerUSamplingParams"),
-    "MinerULogitsProcessor": (".logits_processor.vllm_v1_no_repeat_ngram", "VllmV1NoRepeatNGramLogitsProcessor"),
+    "MinerULogitsProcessor": (".logits_processor", "MinerULogitsProcessor"),
 }
 
 if TYPE_CHECKING:
-    # Rename for future compatibility
-    from .logits_processor.vllm_v1_no_repeat_ngram import (
-        VllmV1NoRepeatNGramLogitsProcessor as MinerULogitsProcessor,
-    )
+    from .logits_processor import MinerULogitsProcessor
     from .mineru_client import MinerUClient, MinerUSamplingParams
 
 
