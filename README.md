@@ -334,6 +334,11 @@ async_llm.shutdown()
 ### `llama-cpp-engine` Example
 
 This backend uses the in-process `mineru_llama_cpp.Engine` — no HTTP server needed.
+
+When the installed engine exposes `SamplingParams.no_repeat_ngram_size`,
+the client passes through MinerU's default of 100 generated tokens.
+Use `no_repeat_ngram_size=0` for content with legitimate repeated passages.
+Older engines continue to use their existing repetition penalties.
 The caller creates and manages the Engine lifecycle.
 
 ```python

@@ -106,8 +106,29 @@ def test_sampling_params_field_renames(mock_engine):
     assert llama_cpp_sp.top_k == 40
     assert llama_cpp_sp.repeat_penalty == 1.1  # renamed from repetition_penalty
     assert llama_cpp_sp.n_predict == 128  # renamed from max_new_tokens
-    # no_repeat_ngram_size has no equivalent field and must not raise/appear
-    assert not hasattr(llama_cpp_sp, "no_repeat_ngram_size") or llama_cpp_sp.no_repeat_ngram_size is None
+    if hasattr(c.LlamaCppSamplingParams, "no_repeat_ngram_size"):
+        assert llama_cpp_sp.no_repeat_ngram_size == 3
+
+
+@pytest.mark.parametrize("size", [None, 0, 100])
+def test_ngram_forwarding_by_engine_capability(mock_engine: LlamaCppEngine, size: int | None) -> None:
+    """新版支持显式关闭及自定义大小，旧版仍只收到它认识的参数。"""
+    from dataclasses import dataclass
+
+    @dataclass
+    class LegacyParams:
+        repeat_last_n: int | None = None
+
+    @dataclass
+    class CurrentParams(LegacyParams):
+        no_repeat_ngram_size: int | None = None
+
+    client = _make_client(mock_engine)
+    sp = SamplingParams(repeat_last_n=512, no_repeat_ngram_size=size)
+    client.LlamaCppSamplingParams = CurrentParams
+    assert client.build_llama_cpp_sampling_params(sp) == CurrentParams(512, size)
+    client.LlamaCppSamplingParams = LegacyParams
+    assert client.build_llama_cpp_sampling_params(sp) == LegacyParams(512)
 
 
 def test_sampling_params_unset_fields_stay_unset(mock_engine):

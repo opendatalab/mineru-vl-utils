@@ -145,11 +145,6 @@ class LlamaCppEngineVlmClient(VlmClient):
     def build_llama_cpp_sampling_params(self, sampling_params: SamplingParams | None):
         sp = self.build_sampling_params(sampling_params)
 
-        # NOTE: no_repeat_ngram_size has no equivalent in mineru_llama_cpp.SamplingParams
-        # (its own docstring deliberately excludes n-gram-based repetition
-        # suppression samplers) -- silently dropped here, same as
-        # MlxVlmClient/LmdeployEngineVlmClient, which never read this field either.
-        #
         # NOTE: unlike the other engine-backed clients, there is no
         # self.model_max_length fallback for n_predict when unset -- Engine
         # doesn't expose n_ctx to Python. Leaving n_predict unset means
@@ -167,6 +162,9 @@ class LlamaCppEngineVlmClient(VlmClient):
             "repeat_last_n": sp.repeat_last_n,
             "n_predict": sp.max_new_tokens,
         }
+        # 旧版引擎不接受此参数。新版由原生采样器在每次解码前屏蔽重复序列。
+        if hasattr(self.LlamaCppSamplingParams, "no_repeat_ngram_size"):
+            llama_cpp_sp_dict["no_repeat_ngram_size"] = sp.no_repeat_ngram_size
         return self.LlamaCppSamplingParams(**{k: v for k, v in llama_cpp_sp_dict.items() if v is not None})
 
     def get_output_content(self, result: "LlamaCppGenerateResult") -> str:
