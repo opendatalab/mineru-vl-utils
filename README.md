@@ -334,12 +334,14 @@ async_llm.shutdown()
 ### `llama-cpp-engine` Example
 
 This backend uses the in-process `mineru_llama_cpp.Engine` — no HTTP server needed.
-
-When the installed engine exposes `SamplingParams.no_repeat_ngram_size`,
-the client passes through MinerU's default of 100 generated tokens.
-Use `no_repeat_ngram_size=0` for content with legitimate repeated passages.
-Older engines continue to use their existing repetition penalties.
 The caller creates and manages the Engine lifecycle.
+
+Starting with `mineru-vl-utils` 2.1.1 and `mineru-llama-cpp` 0.2.4,
+`MinerUClient` blocks repeated sequences of 100 generated tokens by default.
+This can change recognition of long repeated passages even in older MinerU
+installations that upgrade both packages. Set `no_repeat_ngram_size=0` in
+the sampling parameters to disable it. Engines 0.2.1 through 0.2.3 keep
+their existing repetition penalties without the new constraint.
 
 ```python
 from PIL import Image
