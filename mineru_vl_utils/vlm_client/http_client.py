@@ -370,6 +370,15 @@ class HttpVlmClient(VlmClient):
             raise ServerError(f"Response is not a JSON object: {response.text}")
         return response_data
 
+    def _check_finish_reason(self, finish_reason: str) -> None:
+        if finish_reason == "length":
+            if not self.allow_truncated_content:
+                raise RequestError("The response was truncated due to length limit.")
+            else:
+                logger.warning("The response was truncated due to length limit.")
+        elif finish_reason != "stop":
+            raise RequestError(f"Unexpected finish reason: {finish_reason}")
+
     def get_response_content(self, response_data: dict) -> str:
         if response_data.get("object") == "error":
             raise ServerError(f"Error from server: {response_data}")
@@ -379,13 +388,7 @@ class HttpVlmClient(VlmClient):
         finish_reason = choices[0].get("finish_reason")
         if finish_reason is None:
             raise ServerError("Finish reason is None in the response.")
-        if finish_reason == "length":
-            if not self.allow_truncated_content:
-                raise RequestError("The response was truncated due to length limit.")
-            else:
-                logger.warning("The response was truncated due to length limit.")
-        elif finish_reason != "stop":
-            raise RequestError(f"Unexpected finish reason: {finish_reason}")
+        self._check_finish_reason(finish_reason)
         message = choices[0].get("message")
         if not isinstance(message, dict):
             raise ServerError("Message not found in the response.")
@@ -492,6 +495,9 @@ class HttpVlmClient(VlmClient):
             logger.debug("Request body: {}", request_text)
 
         with self._client.stream("POST", self.chat_url, json=request_body) as response:
+            if response.status_code != 200:
+                response.read()
+                raise HttpResponseError(response.status_code, response.text)
             for chunk in response.iter_lines():
                 chunk = chunk.strip()
                 if not chunk.startswith("data:"):
@@ -500,10 +506,15 @@ class HttpVlmClient(VlmClient):
                 if chunk == "[DONE]":
                     break
                 response_data = json.loads(chunk)
+                if response_data.get("object") == "error" or response_data.get("error"):
+                    raise ServerError(f"Error from server: {response_data}")
                 choices = response_data.get("choices") or []
                 choice = choices[0] if choices else {}
+                finish_reason = choice.get("finish_reason")
+                if finish_reason is not None:
+                    self._check_finish_reason(finish_reason)
                 delta = choice.get("delta") or {}
-                if "content" in delta:
+                if delta.get("content") is not None:
                     yield delta["content"]
 
     def stream_test(
