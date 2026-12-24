@@ -186,6 +186,30 @@ async def aio_image_to_bytes_list_and_format(image: ImageType):
     return image_bytes, image_format
 
 
+async def cancel_batch_tasks(tasks: set[asyncio.Task[T]], primary: BaseException) -> None:
+    """回收未完成的批量请求，并读取已完成任务可能抛出的异常。"""
+    failure_cleanup = isinstance(primary, Exception) or _is_batch_failure_cancel(primary)
+    for task in tasks:
+        if task.done():
+            continue
+        if failure_cleanup:
+            task.cancel(_BATCH_FAILURE_CANCEL)
+        else:
+            task.cancel()
+    cleanup = asyncio.gather(*tasks, return_exceptions=True)
+    while not cleanup.done():
+        try:
+            await asyncio.wait([cleanup])
+        except asyncio.CancelledError:
+            continue
+    results = cleanup.result()
+    if failure_cleanup and EngineUnavailableError.find_in(primary) is None:
+        # 清理期间才到达的明确死亡优先于普通请求错误；取消仍保留调用方原意。
+        for result in results:
+            if isinstance(result, Exception) and EngineUnavailableError.find_in(result) is not None:
+                raise result
+
+
 async def gather_tasks(
     tasks: list[Coroutine[Any, Any, T]],
     use_tqdm=False,
@@ -207,25 +231,7 @@ async def gather_tasks(
                     done_task.result()
                 pbar.update(len(done))
     except (Exception, asyncio.CancelledError) as primary:
-        # 子任务失败或父协程取消时，先取消未完成任务，再等待各任务完成自身清理。
-        failure_cleanup = isinstance(primary, Exception) or _is_batch_failure_cancel(primary)
-        for task in pending:
-            if failure_cleanup:
-                task.cancel(_BATCH_FAILURE_CANCEL)
-            else:
-                task.cancel()
-        cleanup = asyncio.gather(*task_set, return_exceptions=True)
-        while not cleanup.done():
-            try:
-                await asyncio.wait([cleanup])
-            except asyncio.CancelledError:
-                continue
-        results = cleanup.result()
-        if failure_cleanup and EngineUnavailableError.find_in(primary) is None:
-            # 清理期间才到达的明确死亡优先于普通请求错误；取消仍保留调用方原意。
-            for result in results:
-                if isinstance(result, Exception) and EngineUnavailableError.find_in(result) is not None:
-                    raise result
+        await cancel_batch_tasks(task_set, primary)
         raise
 
     return [task.result() for task in task_list]

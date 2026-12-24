@@ -25,6 +25,7 @@ from .base_client import (
 from .utils import (
     VLM_PREDICT_DESC,
     aio_image_to_bytes_list_and_format,
+    cancel_batch_tasks,
     gather_tasks,
     get_image_data_url,
     image_to_bytes_list_and_format,
@@ -660,17 +661,19 @@ class HttpVlmClient(VlmClient):
                 return (idx, output)
 
         pending: set[asyncio.Task[tuple[int, str]]] = set()
+        done: set[asyncio.Task[tuple[int, str]]] = set()
+        try:
+            for idx, args in enumerate(zip(images, prompts, sampling_params, priority)):
+                pending.add(asyncio.create_task(predict_with_semaphore(idx, *args)))
 
-        for idx, args in enumerate(zip(images, prompts, sampling_params, priority)):
-            pending.add(asyncio.create_task(predict_with_semaphore(idx, *args)))
-
-        while len(pending) > 0:
-            done, pending = await asyncio.wait(
-                pending,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for task in done:
-                yield task.result()
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                while done:
+                    yield done.pop().result()
+        except (Exception, asyncio.CancelledError, GeneratorExit) as primary:
+            # 提前退出时，同一轮已完成但尚未产出的请求也可能携带异常。
+            await cancel_batch_tasks(pending | done, primary)
+            raise
 
     # async def aio_stream_predict(
     #     self,
