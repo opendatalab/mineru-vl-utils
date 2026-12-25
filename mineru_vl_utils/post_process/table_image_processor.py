@@ -193,7 +193,8 @@ def build_table_image_map(
         return table_to_images
 
     for image_idx, block in enumerate(blocks):
-        if block.type != "image":
+        # 印章叠在正文和格线上，不能作为单元格插图遮盖或吸收。
+        if block.type != "image" or block.get("sub_type") == "seal":
             continue
         best_table_idx: int | None = None
         best_ratio = threshold
