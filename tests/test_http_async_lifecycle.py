@@ -89,6 +89,48 @@ def test_mineru_client_close_does_not_own_injected_engine_or_executor() -> None:
     executor.shutdown.assert_not_called()
 
 
+@pytest.mark.parametrize("exit_mode", ["close", "error", "cancel"])
+def test_batch_iterator_drains_unfinished_requests(exit_mode: str) -> None:
+    """关闭迭代器、请求失败或取消消费时，等待已经启动的子请求退出。"""
+
+    async def run() -> None:
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def predict(*, prompt: str, **kwargs: object) -> str:
+            if prompt == "slow":
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    await asyncio.sleep(0)
+                    stopped.set()
+            await started.wait()
+            if exit_mode == "error":
+                raise ValueError("request failed")
+            if exit_mode == "cancel":
+                await asyncio.Event().wait()
+            return "ready"
+
+        client = SimpleNamespace(aio_predict=predict, max_concurrency=2)
+        stream = HttpVlmClient.aio_batch_predict_as_iter(client, [None, None], prompts=["slow", "fast"])
+        if exit_mode == "close":
+            assert await anext(stream) == (1, "ready")
+            await stream.aclose()
+        elif exit_mode == "error":
+            with pytest.raises(ValueError, match="request failed"):
+                await anext(stream)
+        else:
+            read = asyncio.create_task(anext(stream))
+            await started.wait()
+            read.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await read
+        assert stopped.is_set()
+
+    asyncio.run(run())
+
+
 def test_failed_batch_waits_for_sibling_cleanup_under_repeated_cancel() -> None:
     """单项失败触发整批清理，外部重复取消不能遗留后台子任务。"""
 
