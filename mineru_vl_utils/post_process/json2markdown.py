@@ -12,10 +12,9 @@ def json2md(json_data: dict) -> str:
             content = bbox_info["content"]
             if content:
                 if bbox_info.get("merge_prev", False) and last_text_contd_idx >= 0:
-                    if re.search(r"[\u4e00-\u9fff\u3400-\u4dbf]", content) is not None:
-                        # 中文合并的时候不需要加空格，英文需要加一个空格
-                        pass
-                    else:
+                    previous = content_list[last_text_contd_idx]
+                    # 只看拼接处，后文中的汉字不影响英文单词间的空格。
+                    if not previous[-1].isspace() and not re.match(r"[\s\u4e00-\u9fff\u3400-\u4dbf]", content):
                         content = " " + content
                     content_list[last_text_contd_idx] += content
                 else:
