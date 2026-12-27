@@ -10,6 +10,9 @@ def json2md(json_data: dict) -> str:
         try:
             ctype = bbox_info.get("type", "text")
             content = bbox_info["content"]
+            if content is not None and not isinstance(content, str):
+                logger.warning("Skipping bbox {} with non-string content of type {}", idx, type(content).__name__)
+                continue
             if content:
                 if bbox_info.get("merge_prev", False) and last_text_contd_idx >= 0:
                     previous = content_list[last_text_contd_idx]

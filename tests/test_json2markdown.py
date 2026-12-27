@@ -24,6 +24,17 @@ def test_merge_prev_spacing(left, right, expected):
     assert json2md(blocks) == expected
 
 
+@pytest.mark.parametrize("invalid", [1, True, ["text"], {"text": "invalid"}])
+def test_bad_block_does_not_break_join_or_replace_last_text(invalid):
+    blocks = [
+        {"type": "text", "content": "First"},
+        {"type": "text", "content": invalid},
+        {"type": "text", "content": "line", "merge_prev": True},
+        {"type": "text", "content": "Second"},
+    ]
+    assert json2md(blocks) == "First line\n\nSecond"
+
+
 def test_merge_prev_uses_last_text_across_other_blocks():
     blocks = [
         {"type": "text", "content": "The"},
