@@ -133,6 +133,10 @@ def otsl_parse_texts(texts, tokens):
         text_idx = 0
 
         for row_idx, row in enumerate(split_row_tokens):
+            # groupby collapses runs of row separators in the token stream.
+            # Advance the mixed stream to the same row before filling cells.
+            while text_idx < len(texts) and texts[text_idx] == OTSL_NL:
+                text_idx += 1
             for col_idx, token in enumerate(row):
                 new_texts.append(token)
                 # 如果这个token在原始texts中有对应的文本内容，添加它
@@ -151,8 +155,6 @@ def otsl_parse_texts(texts, tokens):
                         text_idx += 1
 
             new_texts.append(OTSL_NL)
-            if text_idx < len(texts) and texts[text_idx] == OTSL_NL:
-                text_idx += 1
 
         texts = new_texts
 
