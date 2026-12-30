@@ -196,6 +196,40 @@ def test_async_vllm_external_layout_progress(monkeypatch: pytest.MonkeyPatch, ba
         image.close()
 
 
+def test_gather_staggered_completions(bars: list) -> None:
+    """逆序逐个完成时，保留输入顺序，且回调注册次数随任务数线性增长。"""
+    size = 64
+    registrations = 0
+
+    class CountedTask(asyncio.Task):
+        def add_done_callback(self, callback: Any, **kwargs: Any) -> None:
+            nonlocal registrations
+            registrations += 1
+            super().add_done_callback(callback, **kwargs)
+
+    async def run() -> list[int]:
+        loop = asyncio.get_running_loop()
+        previous = loop.get_task_factory()
+        gates = [asyncio.Event() for _ in range(size)]
+        gates[-1].set()
+
+        async def predict(index: int) -> int:
+            await gates[index].wait()
+            if index:
+                gates[index - 1].set()
+            return index
+
+        loop.set_task_factory(lambda loop, coro, **kw: CountedTask(coro, loop=loop, **kw))
+        try:
+            return await utils.gather_tasks([predict(i) for i in range(size)], use_tqdm=True)
+        finally:
+            loop.set_task_factory(previous)
+
+    assert asyncio.run(run()) == list(range(size))
+    assert sum(call.args[0] for call in bars[-1][1].update.call_args_list) == size
+    assert registrations <= 2 * size
+
+
 def test_gather_empty_failure_and_cancellation(bars: list) -> None:
     """空任务静默；错误或取消后关闭进度并等待子任务清理。"""
     assert asyncio.run(utils.gather_tasks([], use_tqdm=True)) == []
