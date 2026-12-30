@@ -197,24 +197,39 @@ async def gather_tasks(
 
     # 直接调度原协程，避免包装任务在首次执行前取消时遗留未 await 的内层协程。
     task_list = [asyncio.create_task(task) for task in tasks]
-    task_set = set(task_list)
-    pending = set(task_set)
+    # 每个任务只注册一次回调，同一轮完成的任务一起更新进度。
+    ready = asyncio.Event()
+    done: list[asyncio.Task[T]] = []
+
+    def on_done(task: asyncio.Task[T]) -> None:
+        done.append(task)
+        ready.set()
+
+    for task in task_list:
+        task.add_done_callback(on_done)
     try:
         with tqdm(total=len(tasks), desc=tqdm_desc, disable=not use_tqdm) as pbar:
-            while len(pending) > 0:
-                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-                for done_task in done:
-                    done_task.result()
+            remaining = len(tasks)
+            while remaining:
+                await ready.wait()
+                ready.clear()
+                # 处理期间没有 await，事件循环不会在清空列表前追加下一批结果。
+                for task in done:
+                    task.result()
+                remaining -= len(done)
                 pbar.update(len(done))
+                done.clear()
     except (Exception, asyncio.CancelledError) as primary:
         # 子任务失败或父协程取消时，先取消未完成任务，再等待各任务完成自身清理。
         failure_cleanup = isinstance(primary, Exception) or _is_batch_failure_cancel(primary)
-        for task in pending:
+        for task in task_list:
+            if task.done():
+                continue
             if failure_cleanup:
                 task.cancel(_BATCH_FAILURE_CANCEL)
             else:
                 task.cancel()
-        cleanup = asyncio.gather(*task_set, return_exceptions=True)
+        cleanup = asyncio.gather(*task_list, return_exceptions=True)
         while not cleanup.done():
             try:
                 await asyncio.wait([cleanup])
