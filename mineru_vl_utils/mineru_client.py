@@ -225,19 +225,22 @@ class MinerUClientHelper:
     def _deduplicate_layout_blocks(cls, blocks: list[ContentBlock]) -> list[ContentBlock]:
         """按 IoU 抑制同类型同角度的重复框，保留首次出现的对象及原始阅读顺序。"""
         kept_blocks: list[ContentBlock] = []
-        candidates: dict[tuple[str, int | None], list[tuple[ContentBlock, float]]] = {}
+        candidates: dict[tuple[str, int | None], list[tuple[list[float], float]]] = {}
         for block in blocks:
             group = candidates.setdefault((block.type, block.angle), [])
             bbox = block.bbox
             area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
-            for kept, kept_area in group:
-                intersection = cls._bbox_intersection_area(bbox, kept.bbox)
+            for other, kept_area in group:
+                # Most text boxes are on different lines or in different columns.
+                if bbox[1] >= other[3] or bbox[3] <= other[1] or bbox[0] >= other[2] or bbox[2] <= other[0]:
+                    continue
+                intersection = cls._bbox_intersection_area(bbox, other)
                 union = math.fsum((area, kept_area, -intersection))
                 if union > 0 and intersection / union > LAYOUT_DEDUPLICATION_IOU_THRESHOLD:
                     break
             else:
                 kept_blocks.append(block)
-                group.append((block, area))
+                group.append((bbox, area))
         return kept_blocks
 
     @classmethod

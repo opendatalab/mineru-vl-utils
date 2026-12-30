@@ -78,6 +78,29 @@ def test_spatially_distinct_text_is_not_removed(helper: MinerUClientHelper, bbox
     assert helper._deduplicate_layout_blocks(blocks) == blocks
 
 
+def test_disjoint_rows_and_columns_skip_intersections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """乱序的双栏文本只需检查真正相交的候选，仍按阅读顺序保留首个对象。"""
+    blocks = [
+        ContentBlock("text", [x, row / 32, x + 0.5, (row + 1) / 32])
+        for x in (0.5, 0.0)
+        for row in reversed(range(32))
+    ]
+    duplicate = ContentBlock("text", [0.001, 0.0, 0.5, 1 / 32])
+    original = MinerUClientHelper._bbox_intersection_area
+    calls = 0
+
+    def count_intersections(a: Sequence[float], b: Sequence[float]) -> float:
+        nonlocal calls
+        calls += 1
+        return original(a, b)
+
+    monkeypatch.setattr(MinerUClientHelper, "_bbox_intersection_area", staticmethod(count_intersections))
+    result = MinerUClientHelper._deduplicate_layout_blocks([*blocks, duplicate])
+    assert len(result) == len(blocks)
+    assert all(actual is expected for actual, expected in zip(result, blocks, strict=True))
+    assert calls == 1
+
+
 def test_suppressed_candidate_does_not_suppress_next(helper: MinerUClientHelper) -> None:
     """链式重叠只与已保留的框比较，禁止通过已删除候选扩大抑制范围。"""
     blocks = [ContentBlock("text", [x, 0, x + 0.8, 1]) for x in (0, 0.03, 0.06)]
