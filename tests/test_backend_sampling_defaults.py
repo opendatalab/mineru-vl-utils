@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from mineru_vl_utils import MinerUClient, MinerUSamplingParams
-from mineru_vl_utils.mineru_client import DEFAULT_SAMPLING_PARAMS
+from mineru_vl_utils.mineru_client import DEFAULT_SAMPLING_PARAMS, TABLE_NO_REPEAT_NGRAM_SIZE
 from mineru_vl_utils.structs import ContentBlock
 from mineru_vl_utils.vlm_client.base_client import SamplingParams, VlmClient
 from mineru_vl_utils.vlm_client.http_client import HttpVlmClient
@@ -153,6 +153,49 @@ def test_other_backends_keep_existing_defaults(monkeypatch: pytest.MonkeyPatch, 
     assert client.sampling_params is not DEFAULT_SAMPLING_PARAMS
     for params in client.sampling_params.values():
         assert (params.repeat_last_n, params.do_sample, params.random_seed) == (None, None, None)
+
+
+def test_table_defaults_allow_repeated_rows_without_disabling_loop_guard() -> None:
+    """表格等行场景放宽到 400 token；其他任务保留 100 token 防复读上限。"""
+    table = DEFAULT_SAMPLING_PARAMS["table"]
+    assert TABLE_NO_REPEAT_NGRAM_SIZE == 400
+    assert table.no_repeat_ngram_size == TABLE_NO_REPEAT_NGRAM_SIZE
+    assert (table.presence_penalty, table.frequency_penalty) == (1.0, 0.005)
+    for key in ("[default]", "equation", "image", "chart", "[layout]", "[cross_page_table_merge]"):
+        assert DEFAULT_SAMPLING_PARAMS[key].no_repeat_ngram_size == 100
+
+
+@pytest.mark.parametrize("backend", ["http-client", "vllm-engine", "vllm-async-engine", "transformers", "mlx-engine"])
+def test_table_sampling_limit_reaches_prepared_table_block(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    """真实客户端构造路径把放宽后的表格上限传给表格块，且不改变其他类别的默认值。"""
+
+    def new_client(**kwargs: Any) -> object:
+        """替换底层模型加载，只检查高层采样配置与分派结果。"""
+        return object()
+
+    monkeypatch.setattr("mineru_vl_utils.mineru_client.new_vlm_client", new_client)
+    client = MinerUClient(backend=backend, model=object(), processor=object(), vllm_llm=object(), vllm_async_llm=object())
+    assert client.sampling_params["table"].no_repeat_ngram_size == TABLE_NO_REPEAT_NGRAM_SIZE
+    assert client.helper.sampling_params is client.sampling_params
+    _, _, params, indices = client.helper.prepare_for_extract(
+        Image.new("RGB", (100, 100)), [ContentBlock("table", [0, 0, 1, 1])]
+    )
+    assert indices == [0]
+    assert params[0].no_repeat_ngram_size == TABLE_NO_REPEAT_NGRAM_SIZE
+    assert client.sampling_params["[default]"].no_repeat_ngram_size == 100
+
+
+def test_http_payload_sends_raised_table_ngram_limit() -> None:
+    """HTTP 请求体把表格的放宽上限经 vllm_xargs 传给服务端。"""
+    client = object.__new__(HttpVlmClient)
+    client.sampling_params = None
+    client.prompt = ""
+    client.text_before_image = False
+    client.model_name = "mineru"
+    client.debug = False
+    request = client.build_request_body("", [], "table", DEFAULT_SAMPLING_PARAMS["table"], None, None)
+    assert request["vllm_xargs"]["no_repeat_ngram_size"] == TABLE_NO_REPEAT_NGRAM_SIZE
+    assert (request["presence_penalty"], request["frequency_penalty"]) == (1.0, 0.005)
 
 
 def test_http_payload_keeps_vllm_parameters_and_excludes_engine_only_fields() -> None:
