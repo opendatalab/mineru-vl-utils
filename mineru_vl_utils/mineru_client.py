@@ -75,8 +75,17 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "[cross_page_table_merge]": "",  # prompt is dynamic, built from table content
 }
 
+# 表格允许按设计重复整行（如数据手册中的等值参数行）；100 token 的默认上限会在第二次出现
+# 相同行时禁止模型写出正确 token，导致数字被替换或整行丢失。表格单独放宽到 400 token，
+# 同时保留有限上限继续拦截无限复读；其余任务保持 100 token。
+TABLE_NO_REPEAT_NGRAM_SIZE = 400
+
 DEFAULT_SAMPLING_PARAMS: dict[str, SamplingParams] = {
-    "table": MinerUSamplingParams(presence_penalty=1.0, frequency_penalty=0.005),
+    "table": MinerUSamplingParams(
+        presence_penalty=1.0,
+        frequency_penalty=0.005,
+        no_repeat_ngram_size=TABLE_NO_REPEAT_NGRAM_SIZE,
+    ),
     "equation": MinerUSamplingParams(presence_penalty=1.0, frequency_penalty=0.05),
     "image": MinerUSamplingParams(presence_penalty=1.0, frequency_penalty=0.05),
     "chart": MinerUSamplingParams(presence_penalty=1.0, frequency_penalty=0.05),
